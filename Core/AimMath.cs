@@ -11,10 +11,11 @@ public static class AimMath
     // Horizontal FOV Valorant terkunci di 103 derajat (16:9)
     public const double ValorantHorizontalFovDeg = 103.0;
 
-    // Referensi ukuran kepala Valorant (~26 cm) & tinggi mata (1.60 m)
+    // Referensi ukuran kepala Valorant (~26 cm), tinggi mata berdiri (1.60 m), & jongkok (~1.05 m)
     public const float HeadDiameterMeters = 0.26f;
     public const float HeadRadiusMeters = HeadDiameterMeters * 0.5f;
     public const float EyeHeightMeters = 1.60f;
+    public const float CrouchEyeHeightMeters = 1.05f;
 
     /// <summary>
     /// Konversi Horizontal FOV Valorant ke Vertical FOV untuk kamera Raylib.

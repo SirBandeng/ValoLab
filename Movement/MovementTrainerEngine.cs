@@ -102,7 +102,7 @@ public sealed class MovementTrainerEngine
 
     public double YawDeg { get; private set; }
     public double PitchDeg { get; private set; }
-    public Vector3 CameraPos => _physics.GetEyePosition(AimMath.EyeHeightMeters);
+    public Vector3 CameraPos => _physics.GetEyePosition();
     public bool NeedsCursorLock => _stage == Stage.Active;
     public MovementExitTarget ExitTarget { get; set; } = MovementExitTarget.None;
 
@@ -183,13 +183,15 @@ public sealed class MovementTrainerEngine
         YawDeg = NormalizeYaw(YawDeg + dYaw);
         PitchDeg = Math.Clamp(PitchDeg + dPitch, -85.0, 85.0);
 
-        // Input gerak WASD
+        // Input gerak WASD + Walk (Shift) + Crouch (Ctrl)
         bool left = Raylib.IsKeyDown(KeyboardKey.A);
         bool right = Raylib.IsKeyDown(KeyboardKey.D);
         bool fwd = Raylib.IsKeyDown(KeyboardKey.W);
         bool back = Raylib.IsKeyDown(KeyboardKey.S);
+        bool walk = Raylib.IsKeyDown(KeyboardKey.LeftShift) || Raylib.IsKeyDown(KeyboardKey.RightShift);
+        bool crouch = Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl);
 
-        _lastTelemetry = _physics.Step(left, right, fwd, back, YawDeg, dt);
+        _lastTelemetry = _physics.Step(left, right, fwd, back, YawDeg, dt, walk, crouch);
         if (_lastTelemetry.HorizontalSpeedMps > _peakSpeedSinceShot)
             _peakSpeedSinceShot = _lastTelemetry.HorizontalSpeedMps;
 
@@ -643,7 +645,7 @@ public sealed class MovementTrainerEngine
         if (UiKit.DrawButton(new Rectangle(cx + cw - 196f, y, 196f, 44f), "Kembali ke Dashboard", UiTheme.CardAlt, UiTheme.Hover, UiTheme.Border, UiTheme.Muted, 13.5f))
             ExitTarget = MovementExitTarget.Dashboard;
 
-        UiKit.DrawKeyHintBar(card.X + 108f, card.Y + card.Height + 16f, ("WASD", "Gerak"), ("LMB", "Tembak/Burst"), ("Q", "Flip Cover"), ("C", "Crosshair"), ("F1", "Dashboard"));
+        UiKit.DrawKeyHintBar(card.X + 46f, card.Y + card.Height + 16f, ("WASD", "Gerak"), ("SHIFT", "Walk"), ("CTRL", "Crouch"), ("LMB", "Tembak"), ("Q", "Flip Cover"), ("F1", "Dashboard"));
     }
 
     private void DrawDrillOptionCard(Rectangle rect, MovementDrillType type, string title, string desc)
@@ -691,12 +693,36 @@ public sealed class MovementTrainerEngine
         UiKit.DrawText("Avg Speed · Early · Over-Burst", card.X + 16f, ry, 12f, UiTheme.Muted);
         UiKit.DrawTextRight($"{_stats.AvgShotSpeedMps:0.00} m/s · {_stats.EarlyMovingShots} · {_stats.OverBurstShots}", card.X + card.Width - 16f, ry, 12f, UiTheme.Muted, FontWeight.Mono);
 
+        // Stance badge (STAND / WALK / CROUCH) di bawah panel kiri atas
+        float badgeY = card.Y + card.Height + 10f;
+        float badgeX = card.X;
+        string stanceLbl = _lastTelemetry.Stance switch
+        {
+            MovementStance.Crouch => "CROUCH",
+            MovementStance.Walk => "WALK · SENYAP",
+            _ => "STAND"
+        };
+        Color stanceCol = _lastTelemetry.Stance switch
+        {
+            MovementStance.Crouch => UiTheme.Yellow,
+            MovementStance.Walk => UiTheme.Teal,
+            _ => UiTheme.Muted
+        };
+        Color stanceSoft = _lastTelemetry.Stance switch
+        {
+            MovementStance.Crouch => UiTheme.YellowSoft,
+            MovementStance.Walk => UiTheme.TealSoft,
+            _ => UiTheme.HudBg
+        };
+        UiKit.DrawBadge(badgeX, badgeY, stanceLbl, stanceCol, stanceSoft, 10.5f, FontWeight.Bold, 24f);
+        badgeX += UiKit.MeasureBadgeWidth(stanceLbl, 10.5f, FontWeight.Bold) + 8f;
+
         if (_drill == MovementDrillType.PeekAndClear)
         {
             string pLbl = _peekStage == PeekStage.TuckBack ? "MASUK COVER!" : (_peekRight ? "SWING KANAN" : "SWING KIRI");
             Color pCol = _peekStage == PeekStage.TuckBack ? UiTheme.Yellow : UiTheme.Teal;
             Color pSoft = _peekStage == PeekStage.TuckBack ? UiTheme.YellowSoft : UiTheme.TealSoft;
-            UiKit.DrawBadge(card.X, card.Y + card.Height + 10f, pLbl, pCol, pSoft, 11f, FontWeight.Bold, 24f);
+            UiKit.DrawBadge(badgeX, badgeY, pLbl, pCol, pSoft, 10.5f, FontWeight.Bold, 24f);
         }
 
         // FPS Kanan Atas
@@ -708,9 +734,9 @@ public sealed class MovementTrainerEngine
 
         // KeyHintBar paling bawah
         if (_drill == MovementDrillType.PeekAndClear)
-            UiKit.DrawKeyHintBar(18f, h - 34f, ("F1", "Dashboard"), ("Q", "Sisi"), ("R", "Reset"), ("C", "Crosshair"), ("F11", "Fullscreen"), ("ESC", "Pause"));
+            UiKit.DrawKeyHintBar(18f, h - 34f, ("F1", "Dashboard"), ("SHIFT", "Walk"), ("CTRL", "Crouch"), ("Q", "Sisi"), ("R", "Reset"), ("C", "Crosshair"), ("ESC", "Pause"));
         else
-            UiKit.DrawKeyHintBar(18f, h - 34f, ("F1", "Dashboard"), ("R", "Reset"), ("C", "Crosshair"), ("F11", "Fullscreen"), ("ESC", "Pause"));
+            UiKit.DrawKeyHintBar(18f, h - 34f, ("F1", "Dashboard"), ("SHIFT", "Walk"), ("CTRL", "Crouch"), ("R", "Reset"), ("C", "Crosshair"), ("F11", "Fullscreen"), ("ESC", "Pause"));
     }
 
     private void DrawShootingErrorBar(int w, int h)

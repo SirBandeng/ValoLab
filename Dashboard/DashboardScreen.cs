@@ -5,6 +5,7 @@ using System.Linq;
 using System.Numerics;
 using Raylib_cs;
 using ValoLab.Calibration;
+using ValoLab.Audio;
 using ValoLab.Core;
 using ValoLab.Data;
 using ValoLab.Gamesense;
@@ -43,6 +44,7 @@ public sealed class DashboardScreen
 
     private readonly SessionConfig _config;
     private readonly ValoLabDb _db;
+    private readonly MusicManager _music;
 
     private DashboardTab _activeTab = DashboardTab.Overview;
     private HistoryTab _historyTab = HistoryTab.Readiness;
@@ -74,10 +76,13 @@ public sealed class DashboardScreen
     private bool _confirmDeleteLast;
     private float _confirmDeleteTimer;
 
-    public DashboardScreen(SessionConfig config, ValoLabDb db)
+    public bool IsTypingText => _activeTab == DashboardTab.LogMatch && _activeField != TextField.None;
+
+    public DashboardScreen(SessionConfig config, ValoLabDb db, MusicManager music)
     {
         _config = config;
         _db = db;
+        _music = music;
         RefreshData();
         if (_db.MigratedCalibrationCount > 0)
             ShowToast($"Migrasi otomatis: {_db.MigratedCalibrationCount} sesi M3 masuk valolab.db", UiTheme.Green);
@@ -162,43 +167,46 @@ public sealed class DashboardScreen
         UiKit.DrawText("ValoLab", 64f, 18f, 20f, UiTheme.Text, FontWeight.Bold);
         UiKit.DrawText("Aim & Readiness", 64f, 41f, 12f, UiTheme.Dim, FontWeight.Regular);
 
-        float y = 82f;
+        float y = 80f;
         UiKit.DrawText("MENU", 20f, y, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.7f);
-        y += 20f;
-        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 38f), "Overview", NavIcon.Grid, _activeTab == DashboardTab.Overview))
+        y += 18f;
+        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 36f), "Overview", NavIcon.Grid, _activeTab == DashboardTab.Overview))
             SwitchTab(DashboardTab.Overview);
-        y += 42f;
-        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 38f), "Log Match", NavIcon.Plus, _activeTab == DashboardTab.LogMatch))
+        y += 40f;
+        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 36f), "Log Match", NavIcon.Plus, _activeTab == DashboardTab.LogMatch))
             SwitchTab(DashboardTab.LogMatch);
-        y += 42f;
-        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 38f), "Riwayat", NavIcon.History, _activeTab == DashboardTab.History))
+        y += 40f;
+        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 36f), "Riwayat", NavIcon.History, _activeTab == DashboardTab.History))
             SwitchTab(DashboardTab.History);
-        y += 42f;
-        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 38f), "Profil", NavIcon.Sliders, _activeTab == DashboardTab.Profile))
+        y += 40f;
+        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 36f), "Profil", NavIcon.Sliders, _activeTab == DashboardTab.Profile))
             SwitchTab(DashboardTab.Profile);
 
-        y += 54f;
-        UiKit.DrawDividerH(18f, y - 14f, sideW - 36f);
+        y += 50f;
+        UiKit.DrawDividerH(18f, y - 12f, sideW - 36f);
         UiKit.DrawText("MODE LATIHAN", 20f, y, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.7f);
-        y += 20f;
+        y += 18f;
 
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Readiness Check", UiTheme.Teal, highlight: true))
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 34f), "Readiness Check", UiTheme.Teal, highlight: true))
             action = DashboardAction.OpenReadiness;
-        y += 41f;
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Movement Trainer", ColMovement))
+        y += 38f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 34f), "Movement Trainer", ColMovement))
             action = DashboardAction.OpenMovement;
-        y += 41f;
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Gamesense & Replay", GamesenseScreen.Accent))
+        y += 38f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 34f), "Gamesense & Replay", GamesenseScreen.Accent))
             action = DashboardAction.OpenGamesense;
-        y += 41f;
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Blind Calib (M3)", UiTheme.Yellow))
+        y += 38f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 34f), "Blind Calib (M3)", UiTheme.Yellow))
             action = DashboardAction.OpenCalibration;
-        y += 41f;
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Aim Drill 3D", UiTheme.Green))
+        y += 38f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 34f), "Aim Drill 3D", UiTheme.Green))
             action = DashboardAction.OpenAimDrill;
-        y += 41f;
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Ruler Test (DPI)", UiTheme.Muted))
+        y += 38f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 34f), "Ruler Test (DPI)", UiTheme.Muted))
             action = DashboardAction.OpenRulerTest;
+
+        // Mini Music Bar di atas footer
+        DrawSidebarMusicBar(sideW, h);
 
         // Footer status card
         var footCard = new Rectangle(14f, h - 72f, sideW - 28f, 56f);
@@ -985,18 +993,23 @@ public sealed class DashboardScreen
 
         float bx = left.X + 22f;
         float bw = (left.Width - 54f) * 0.5f;
-        float by = left.Y + left.Height - 102f;
+        float by = ry + 8f;
         string inputLbl = usingWin32Raw && rawAttached ? "Input: WM_INPUT" : "Input: Raylib Delta";
-        if (UiKit.DrawButton(new Rectangle(bx, by, bw, 38f), inputLbl, UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Text, 13f))
+        if (UiKit.DrawButton(new Rectangle(bx, by, bw, 36f), inputLbl, UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Text, 12.5f))
             action = DashboardAction.ToggleInput;
-        if (UiKit.DrawButton(new Rectangle(bx + bw + 10f, by, bw, 38f), isFullscreen ? "Mode: Fullscreen" : "Mode: Windowed", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Text, 13f))
+        if (UiKit.DrawButton(new Rectangle(bx + bw + 10f, by, bw, 36f), isFullscreen ? "Mode: Fullscreen" : "Mode: Windowed", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Text, 12.5f))
             action = DashboardAction.ToggleFullscreen;
 
-        by += 46f;
-        if (UiKit.DrawButton(new Rectangle(bx, by, bw, 38f), unlimitedFps ? "FPS: Unlimited" : "FPS: 300 Cap", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Text, 13f))
+        by += 44f;
+        if (UiKit.DrawButton(new Rectangle(bx, by, bw, 36f), unlimitedFps ? "FPS: Unlimited" : "FPS: 300 Cap", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Text, 12.5f))
             action = DashboardAction.ToggleFps;
-        if (UiKit.DrawButton(new Rectangle(bx + bw + 10f, by, bw, 38f), "Kalibrasi Ulang DPI", UiTheme.TealSoft, UiTheme.Hover, UiTheme.Teal, UiTheme.Teal, 13f))
+        if (UiKit.DrawButton(new Rectangle(bx + bw + 10f, by, bw, 36f), "Kalibrasi Ulang DPI", UiTheme.TealSoft, UiTheme.Hover, UiTheme.Teal, UiTheme.Teal, 12.5f))
             action = DashboardAction.OpenRulerTest;
+
+        // Bagian Musik Latar & Upload di bawah pengaturan hardware
+        float musicTop = by + 50f;
+        UiKit.DrawDividerH(left.X + 22f, musicTop, left.Width - 44f);
+        DrawProfileMusicSection(left.X + 22f, musicTop + 14f, left.Width - 44f);
 
         var right = new Rectangle(x + lw + gap, y, rw, ch);
         UiKit.DrawCardElevated(right, UiTheme.Card, UiTheme.Border, 12f);
@@ -1415,6 +1428,111 @@ public sealed class DashboardScreen
         "YELLOW" => UiTheme.YellowSoft,
         _ => UiTheme.RedSoft
     };
+
+    private void DrawSidebarMusicBar(float sideW, int h)
+    {
+        var card = new Rectangle(14f, h - 154f, sideW - 28f, 74f);
+        UiKit.DrawCard(card, UiTheme.Card, UiTheme.Divider, 10f);
+
+        bool playing = _music.IsPlaying;
+        Raylib.DrawCircleV(new Vector2(card.X + 14f, card.Y + 15f), 3.5f, playing ? UiTheme.Teal : UiTheme.Dim);
+
+        string idxTxt = _music.TrackCount > 0 ? $"{_music.CurrentTrackNumber}/{_music.TrackCount}" : "0/0";
+        float idxW = UiKit.MeasureText(idxTxt, 10.5f, FontWeight.Mono).X;
+        string name = UiKit.TruncateToWidth(_music.CurrentTrackName, 11f, card.Width - 34f - idxW, FontWeight.SemiBold);
+        UiKit.DrawText(name, card.X + 24f, card.Y + 9f, 11f, playing ? UiTheme.Text : UiTheme.Muted, FontWeight.SemiBold);
+        UiKit.DrawTextRight(idxTxt, card.X + card.Width - 10f, card.Y + 9f, 10.5f, UiTheme.Dim, FontWeight.Mono);
+
+        // Tombol ringkas: <  Play/Pause  >  Upload
+        float bx = card.X + 10f;
+        float by = card.Y + 30f;
+        float bh = 25f;
+        if (UiKit.DrawButton(new Rectangle(bx, by, 26f, bh), "<", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Muted, 11.5f, 6f))
+            _music.PrevTrack();
+        bx += 30f;
+        string ppLbl = playing ? "Pause" : "Play";
+        if (UiKit.DrawButton(new Rectangle(bx, by, 68f, bh), ppLbl, playing ? UiTheme.TealSoft : UiTheme.InputBg, UiTheme.Hover, playing ? UiTheme.Teal : UiTheme.Border, playing ? UiTheme.Teal : UiTheme.Text, 11f, 6f))
+            _music.TogglePlay();
+        bx += 72f;
+        if (UiKit.DrawButton(new Rectangle(bx, by, 26f, bh), ">", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Muted, 11.5f, 6f))
+            _music.NextTrack();
+        bx += 30f;
+        if (UiKit.DrawButton(new Rectangle(bx, by, card.X + card.Width - 10f - bx, bh), "+Lagu", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Teal, 10.5f, 6f))
+        {
+            var (ok, msg) = _music.UploadTrackWithDialog();
+            if (!string.IsNullOrEmpty(msg))
+                ShowToast(msg, ok ? UiTheme.Green : UiTheme.Yellow);
+        }
+
+        // Slider volume tipis interaktif
+        var volRect = new Rectangle(card.X + 10f, card.Y + 62f, card.Width - 20f, 5f);
+        HandleVolumeSliderInput(volRect);
+        UiKit.DrawProgressBar(volRect, _music.Volume, playing ? UiTheme.Teal : UiTheme.Dim, UiTheme.InputBg);
+    }
+
+    private void DrawProfileMusicSection(float x, float y, float w)
+    {
+        bool playing = _music.IsPlaying;
+        UiKit.DrawText("Musik Latar & Upload", x, y + 1f, 15.5f, UiTheme.Text, FontWeight.SemiBold);
+        string statusTxt = !_music.IsAudioReady ? "NO AUDIO" : (playing ? "PLAYING [M]" : "PAUSED [M]");
+        Color stCol = !_music.IsAudioReady ? UiTheme.Red : (playing ? UiTheme.Teal : UiTheme.Muted);
+        Color stSoft = !_music.IsAudioReady ? UiTheme.RedSoft : (playing ? UiTheme.TealSoft : UiTheme.InputBg);
+        UiKit.DrawBadge(x + w - UiKit.MeasureBadgeWidth(statusTxt, 10.5f, FontWeight.Bold), y, statusTxt, stCol, stSoft, 10.5f, FontWeight.Bold, 22f);
+
+        y += 30f;
+        string trackInfo = _music.TrackCount > 0
+            ? $"{_music.CurrentTrackNumber}/{_music.TrackCount} · {_music.CurrentTrackName}"
+            : "Belum ada lagu (cek Assets/Music)";
+        UiKit.DrawText(UiKit.TruncateToWidth(trackInfo, 12.5f, w - 58f, FontWeight.SemiBold), x, y, 12.5f, UiTheme.Text, FontWeight.SemiBold);
+        UiKit.DrawTextRight($"{_music.Volume * 100f:0}%", x + w, y, 12f, UiTheme.Teal, FontWeight.Mono);
+
+        y += 22f;
+        var slider = new Rectangle(x, y + 4f, w, 8f);
+        HandleVolumeSliderInput(slider);
+        UiKit.DrawProgressBar(slider, _music.Volume, playing ? UiTheme.Teal : UiTheme.Dim, UiTheme.InputBg);
+
+        y += 22f;
+        float btnW = (w - 16f) / 3f;
+        if (UiKit.DrawButton(new Rectangle(x, y, btnW, 32f), "< Prev", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Text, 12f))
+            _music.PrevTrack();
+        if (UiKit.DrawButton(new Rectangle(x + btnW + 8f, y, btnW, 32f), playing ? "Pause [M]" : "Play [M]", playing ? UiTheme.TealSoft : UiTheme.InputBg, UiTheme.Hover, playing ? UiTheme.Teal : UiTheme.Border, playing ? UiTheme.Teal : UiTheme.Text, 12f))
+            _music.TogglePlay();
+        if (UiKit.DrawButton(new Rectangle(x + (btnW + 8f) * 2f, y, btnW, 32f), "Next >", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Text, 12f))
+            _music.NextTrack();
+
+        y += 40f;
+        float upW = w * 0.46f;
+        float fldW = w * 0.30f;
+        float refW = w - upW - fldW - 12f;
+        if (UiKit.DrawPrimaryButton(new Rectangle(x, y, upW, 34f), "+ Upload Lagu", 12.5f))
+        {
+            var (ok, msg) = _music.UploadTrackWithDialog();
+            if (!string.IsNullOrEmpty(msg))
+                ShowToast(msg, ok ? UiTheme.Green : UiTheme.Yellow);
+        }
+        if (UiKit.DrawButton(new Rectangle(x + upW + 6f, y, fldW, 34f), "Buka Folder", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Text, 12f))
+            _music.OpenMusicFolder();
+        if (UiKit.DrawButton(new Rectangle(x + upW + fldW + 12f, y, refW, 34f), "Refresh", UiTheme.InputBg, UiTheme.Hover, UiTheme.Border, UiTheme.Muted, 12f))
+            ShowToast(_music.RefreshPlaylist(), UiTheme.Teal);
+    }
+
+    private void HandleVolumeSliderInput(Rectangle barRect)
+    {
+        var hit = new Rectangle(barRect.X, barRect.Y - 6f, barRect.Width, barRect.Height + 12f);
+        if (!UiKit.IsHovered(hit)) return;
+        UiKit.RequestCursor(MouseCursor.PointingHand);
+        if (Raylib.IsMouseButtonDown(MouseButton.Left))
+        {
+            float mx = Raylib.GetMousePosition().X;
+            float ratio = Math.Clamp((mx - barRect.X) / MathF.Max(1f, barRect.Width), 0f, 1f);
+            if (MathF.Abs(ratio - _music.Volume) >= 0.01f)
+                _music.SetVolume(ratio, save: false);
+        }
+        else if (Raylib.IsMouseButtonReleased(MouseButton.Left))
+        {
+            _music.SetVolume(_music.Volume, save: true);
+        }
+    }
 
     private static DashboardAction Combine(DashboardAction current, DashboardAction next)
         => current != DashboardAction.None ? current : next;

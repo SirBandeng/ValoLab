@@ -5,3 +5,4 @@ obj/
 *.db-shm
 config.json
 calibration_history.json
+Assets/Music/

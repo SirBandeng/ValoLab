@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Numerics;
 using Raylib_cs;
 using ValoLab.Calibration;
+using ValoLab.Audio;
 using ValoLab.Core;
 using ValoLab.Dashboard;
 using ValoLab.Data;
@@ -35,6 +36,7 @@ public sealed class TrainingArena
     private readonly SessionConfig _config;
     private readonly Win32RawInput _rawInput;
     private readonly ValoLabDb _db;
+    private readonly MusicManager _music;
     private readonly CalibrationEngine _calibration;
     private readonly ReadinessEngine _readiness;
     private readonly DashboardScreen _dashboard;
@@ -60,8 +62,10 @@ public sealed class TrainingArena
 
     public double YawDeg { get; private set; }
     public double PitchDeg { get; private set; }
-    public Vector3 CameraPos { get; } = new(0f, AimMath.EyeHeightMeters, 0f);
+    public Vector3 CameraPos => new(0f, _aimEyeHeight, 0f);
     public bool IsPaused { get; private set; }
+    private float _aimEyeHeight = AimMath.EyeHeightMeters;
+    private bool _aimCrouching;
 
     // Aim Drill state
     private Vector3 _targetHeadPos;
@@ -86,16 +90,17 @@ public sealed class TrainingArena
 
     public float ActiveDistanceMeters => _distances[_distanceIndex];
 
-    public TrainingArena(SessionConfig config, Win32RawInput rawInput, ValoLabDb db)
+    public TrainingArena(SessionConfig config, Win32RawInput rawInput, ValoLabDb db, MusicManager music)
     {
         _config = config;
         _rawInput = rawInput;
         _db = db;
+        _music = music;
         _calibration = new CalibrationEngine(config, rec => _db.InsertCalibrationSession(rec));
         _readiness = new ReadinessEngine(config, db);
         _movement = new MovementTrainerEngine(config, db);
         _gamesense = new GamesenseScreen(db);
-        _dashboard = new DashboardScreen(config, db);
+        _dashboard = new DashboardScreen(config, db, music);
         SpawnTarget(initial: true);
     }
 
@@ -177,6 +182,8 @@ public sealed class TrainingArena
         LastTargetOvershoots = 0;
         YawDeg = 0;
         PitchDeg = 0;
+        _aimEyeHeight = AimMath.EyeHeightMeters;
+        _aimCrouching = false;
         SpawnTarget(initial: true);
     }
 
@@ -194,6 +201,8 @@ public sealed class TrainingArena
 
     public void UpdateAndRender(float dt)
     {
+        _music.Update();
+
         if (_hitFlashTimer > 0f) _hitFlashTimer = MathF.Max(0f, _hitFlashTimer - dt);
         if (_hitPulseTimer > 0f) _hitPulseTimer = MathF.Max(0f, _hitPulseTimer - dt);
         if (_statusTimer > 0f) _statusTimer = MathF.Max(0f, _statusTimer - dt);
@@ -202,6 +211,18 @@ public sealed class TrainingArena
             UnlockCursor();
 
         // Hotkey global aman di semua mode
+        bool typingText = (_mode == ArenaMode.Dashboard && _dashboard.IsTypingText) ||
+                          (_mode == ArenaMode.Gamesense && _gamesense.IsTypingText);
+        if (!typingText && Raylib.IsKeyPressed(KeyboardKey.M) && _music.IsAudioReady)
+        {
+            _music.TogglePlay();
+            string msg = _music.IsPlaying ? $"Musik ON: {_music.CurrentTrackName}" : "Musik Dijeda [M]";
+            if (_mode == ArenaMode.Dashboard)
+                _dashboard.ShowToast(msg, _music.IsPlaying ? UiTheme.Teal : UiTheme.Muted);
+            else
+                ShowStatus(msg);
+        }
+
         if (Raylib.IsKeyPressed(KeyboardKey.F11))
         {
             ToggleFullscreen();
@@ -415,7 +436,7 @@ public sealed class TrainingArena
             return;
         }
 
-        UpdateAimDrill();
+        UpdateAimDrill(dt);
     }
 
     private void UpdateCalibrationMode(float dt)
@@ -539,8 +560,15 @@ public sealed class TrainingArena
         }
     }
 
-    private void UpdateAimDrill()
+    private void UpdateAimDrill(float dt)
     {
+        _aimCrouching = Raylib.IsKeyDown(KeyboardKey.LeftControl) || Raylib.IsKeyDown(KeyboardKey.RightControl);
+        float targetEye = _aimCrouching ? AimMath.CrouchEyeHeightMeters : AimMath.EyeHeightMeters;
+        float blend = 1f - MathF.Exp(-14f * Math.Clamp(dt, 0.0001f, 0.05f));
+        _aimEyeHeight += (targetEye - _aimEyeHeight) * blend;
+        if (MathF.Abs(targetEye - _aimEyeHeight) < 0.001f)
+            _aimEyeHeight = targetEye;
+
         Vector3 forward = AimMath.AnglesToForward(YawDeg, PitchDeg);
         CurrentErrorDeg = AimMath.ComputeAngularErrorDeg(CameraPos, forward, _targetHeadPos);
 
@@ -769,8 +797,14 @@ public sealed class TrainingArena
         }
 
         string fpsLbl = $"{Raylib.GetFPS()} FPS";
-        UiKit.DrawBadge(w - UiKit.MeasureBadgeWidth(fpsLbl, 11.5f, FontWeight.Mono) - 18f, 18f, fpsLbl, UiTheme.Muted, UiTheme.HudBg, 11.5f, FontWeight.Mono, 24f);
-        UiKit.DrawKeyHintBar(18f, h - 36f, ("F1", "Dashboard"), ("F2", "Ruler"), ("F3", "Calib"), ("TAB", "Jarak"), ("C", "Crosshair"), ("R", "Reset"), ("F11", "Fullscreen"), ("ESC", "Pause"));
+        float fpsW = UiKit.MeasureBadgeWidth(fpsLbl, 11.5f, FontWeight.Mono);
+        UiKit.DrawBadge(w - fpsW - 18f, 18f, fpsLbl, UiTheme.Muted, UiTheme.HudBg, 11.5f, FontWeight.Mono, 24f);
+        if (_aimCrouching)
+        {
+            float cW = UiKit.MeasureBadgeWidth("CROUCH", 10.5f, FontWeight.Bold);
+            UiKit.DrawBadge(w - fpsW - cW - 26f, 18f, "CROUCH", UiTheme.Yellow, UiTheme.YellowSoft, 10.5f, FontWeight.Bold, 24f);
+        }
+        UiKit.DrawKeyHintBar(18f, h - 36f, ("F1", "Dashboard"), ("F2", "Ruler"), ("F4", "Move"), ("CTRL", "Crouch"), ("TAB", "Jarak"), ("C", "Crosshair"), ("R", "Reset"), ("ESC", "Pause"));
     }
 
     private void DrawRulerHud(int w, int h)

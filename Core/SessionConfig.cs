@@ -18,6 +18,11 @@ public sealed class SessionConfig
     public double? AnchorValorantSens { get; set; }
     public string? AnchorLockedAt { get; set; }
 
+    // Pengaturan musik latar (100% lokal / Assets/Music)
+    public bool MusicEnabled { get; set; } = true;
+    public float MusicVolume { get; set; } = 0.35f;
+    public string SelectedMusicTrack { get; set; } = "";
+
     // Tetap dipertahankan agar config.json lama tetap terbaca utuh
     public double[] BlindCandidateEdpis { get; set; } = { 240, 300, 360, 420, 480 };
 

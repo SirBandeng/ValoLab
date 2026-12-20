@@ -1,7 +1,15 @@
 using System;
 using System.Numerics;
+using ValoLab.Core;
 
 namespace ValoLab.Movement;
+
+public enum MovementStance
+{
+    Stand,
+    Walk,
+    Crouch
+}
 
 public enum ShotTimingClassification
 {
@@ -15,6 +23,9 @@ public sealed class MovementTuning
 {
     // Pendekatan awal rasa movement rifle Valorant (dapat disetel ulang terhadap The Range)
     public float MaxRunSpeedMps { get; set; } = 5.4f;
+    public float WalkSpeedRatio { get; set; } = 0.55f;   // Shift-walk Valorant (~2.97 m/s, senyap)
+    public float CrouchSpeedRatio { get; set; } = 0.45f; // Crouch-walk Valorant (~2.43 m/s)
+    public float CrouchTransitionSpeed { get; set; } = 14.0f;
     public float AccelerationMps2 { get; set; } = 34.0f;
     public float GroundFrictionDecelMps2 { get; set; } = 42.0f;
 
@@ -24,11 +35,11 @@ public sealed class MovementTuning
     // Ambang kecepatan di mana tembakan pertama dianggap akurat (zona deadzone)
     public float DeadzoneSpeedRatio { get; set; } = 0.27f;
 
-    // Batas waktu diam sebelum dianggap terlalu lama jadi target mudah
-    public float MaxCleanStandSec { get; set; } = 0.38f;
-
     // Parameter inaccuracy & burst reset
     public float MovingInaccuracyMaxDeg { get; set; } = 4.2f;
+    public float WalkInaccuracyMultiplier { get; set; } = 0.65f;
+    public float CrouchMoveInaccuracyMultiplier { get; set; } = 0.48f;
+    public float CrouchOverBurstMultiplier { get; set; } = 0.78f;
     public int MaxBurstCleanShots { get; set; } = 2;
     public float BurstResetSec { get; set; } = 0.32f;
     public float OverBurstInaccuracyPerShotDeg { get; set; } = 0.9f;
@@ -41,6 +52,7 @@ public sealed class MovementTuning
     public float MaxZ { get; set; } = 2.0f;
 
     public float DeadzoneSpeedMps => MaxRunSpeedMps * DeadzoneSpeedRatio;
+    public float MaxCleanStandSec { get; set; } = 0.38f;
 }
 
 public readonly record struct MovementTelemetrySnapshot(
@@ -55,7 +67,10 @@ public readonly record struct MovementTelemetrySnapshot(
     float StationaryDurationSec,
     float InaccuracyDeg,
     int BurstCount,
-    double LastFlipToDeadzoneMs
+    double LastFlipToDeadzoneMs,
+    MovementStance Stance,
+    float EyeHeightMeters,
+    float EffectiveMaxSpeedMps
 );
 
 public readonly record struct ShotEvaluation(
@@ -146,9 +161,13 @@ public sealed class MovementPhysics
     private int _burstCount;
     private float _lastSignedStrafeSpeed;
     private float _lastInaccuracyDeg;
+    private MovementStance _currentStance = MovementStance.Stand;
+    private float _currentEyeHeight = AimMath.EyeHeightMeters;
 
     public MovementTuning Tuning => _tuning;
     public Vector2 PositionXZ => _posXZ;
+    public MovementStance CurrentStance => _currentStance;
+    public float CurrentEyeHeight => _currentEyeHeight;
 
     public MovementPhysics(MovementTuning? tuning = null)
     {
@@ -170,9 +189,14 @@ public sealed class MovementPhysics
         _burstCount = 0;
         _lastSignedStrafeSpeed = 0;
         _lastInaccuracyDeg = 0;
+        _currentStance = MovementStance.Stand;
+        _currentEyeHeight = AimMath.EyeHeightMeters;
     }
 
-    public Vector3 GetEyePosition(float eyeHeightMeters = 1.60f)
+    public Vector3 GetEyePosition()
+        => new(_posXZ.X, _currentEyeHeight, _posXZ.Y);
+
+    public Vector3 GetEyePosition(float eyeHeightMeters)
         => new(_posXZ.X, eyeHeightMeters, _posXZ.Y);
 
     public MovementTelemetrySnapshot Step(
@@ -181,9 +205,29 @@ public sealed class MovementPhysics
         bool moveForward,
         bool moveBack,
         double yawDeg,
-        float rawDt)
+        float rawDt,
+        bool isWalking = false,
+        bool isCrouching = false)
     {
         float dt = Math.Clamp(rawDt, 0.0001f, 0.05f);
+
+        // Prioritas stance seperti Valorant: Crouch > Walk > Stand
+        _currentStance = isCrouching
+            ? MovementStance.Crouch
+            : (isWalking ? MovementStance.Walk : MovementStance.Stand);
+
+        float targetEye = isCrouching ? AimMath.CrouchEyeHeightMeters : AimMath.EyeHeightMeters;
+        float blend = 1f - MathF.Exp(-_tuning.CrouchTransitionSpeed * dt);
+        _currentEyeHeight += (targetEye - _currentEyeHeight) * blend;
+        if (MathF.Abs(targetEye - _currentEyeHeight) < 0.001f)
+            _currentEyeHeight = targetEye;
+
+        float effectiveMaxSpeed = _currentStance switch
+        {
+            MovementStance.Crouch => _tuning.MaxRunSpeedMps * _tuning.CrouchSpeedRatio,
+            MovementStance.Walk => _tuning.MaxRunSpeedMps * _tuning.WalkSpeedRatio,
+            _ => _tuning.MaxRunSpeedMps
+        };
 
         // Basis right-handed sesuai AimMath: yaw=0 menghadap -Z, kanan = +X
         double yawRad = yawDeg * (Math.PI / 180.0);
@@ -239,22 +283,30 @@ public sealed class MovementPhysics
                 {
                     float usedDt = (-along) / brakeDecel;
                     float remDt = MathF.Max(0f, dt - usedDt);
-                    along = MathF.Min(_tuning.MaxRunSpeedMps, _tuning.AccelerationMps2 * remDt);
+                    along = MathF.Min(effectiveMaxSpeed, _tuning.AccelerationMps2 * remDt);
                 }
                 else
                 {
                     along += brakeDrop;
                 }
             }
+            else if (along > effectiveMaxSpeed)
+            {
+                // Saat transisi dari lari -> walk/crouch, rem halus memakai friksi tanah
+                along = MathF.Max(effectiveMaxSpeed, along - _tuning.GroundFrictionDecelMps2 * dt);
+            }
             else
             {
-                along = MathF.Min(_tuning.MaxRunSpeedMps, along + _tuning.AccelerationMps2 * dt);
+                along = MathF.Min(effectiveMaxSpeed, along + _tuning.AccelerationMps2 * dt);
             }
 
             _velXZ = velPerp + wishDir * along;
             float clampedSpeed = _velXZ.Length();
-            if (clampedSpeed > _tuning.MaxRunSpeedMps)
-                _velXZ *= _tuning.MaxRunSpeedMps / clampedSpeed;
+            if (clampedSpeed > effectiveMaxSpeed)
+            {
+                float reduced = MathF.Max(effectiveMaxSpeed, clampedSpeed - _tuning.GroundFrictionDecelMps2 * dt);
+                _velXZ *= reduced / clampedSpeed;
+            }
         }
 
         // Update posisi dan clamp ke batas arena
@@ -292,7 +344,7 @@ public sealed class MovementPhysics
         }
 
         _lastSignedStrafeSpeed = Vector2.Dot(_velXZ, right);
-        _lastInaccuracyDeg = ComputeCurrentInaccuracyDeg(horizSpeed, _burstCount);
+        _lastInaccuracyDeg = ComputeCurrentInaccuracyDeg(horizSpeed, _burstCount, _currentStance);
 
         return new MovementTelemetrySnapshot(
             PositionX: _posXZ.X,
@@ -306,7 +358,10 @@ public sealed class MovementPhysics
             StationaryDurationSec: _stationarySec,
             InaccuracyDeg: _lastInaccuracyDeg,
             BurstCount: _burstCount,
-            LastFlipToDeadzoneMs: _lastFlipToDeadzoneMs
+            LastFlipToDeadzoneMs: _lastFlipToDeadzoneMs,
+            Stance: _currentStance,
+            EyeHeightMeters: _currentEyeHeight,
+            EffectiveMaxSpeedMps: effectiveMaxSpeed
         );
     }
 
@@ -316,7 +371,7 @@ public sealed class MovementPhysics
         _burstCount++;
         _burstResetTimer = _tuning.BurstResetSec;
 
-        float inaccDeg = ComputeCurrentInaccuracyDeg(horizSpeed, _burstCount);
+        float inaccDeg = ComputeCurrentInaccuracyDeg(horizSpeed, _burstCount, _currentStance);
         _lastInaccuracyDeg = inaccDeg;
 
         ShotTimingClassification timing;
@@ -352,21 +407,28 @@ public sealed class MovementPhysics
         );
     }
 
-    private float ComputeCurrentInaccuracyDeg(float horizSpeed, int burstCount)
+    private float ComputeCurrentInaccuracyDeg(float horizSpeed, int burstCount, MovementStance stance)
     {
         float moveInacc = 0f;
         float dz = _tuning.DeadzoneSpeedMps;
         if (horizSpeed > dz)
         {
             float t = Math.Clamp((horizSpeed - dz) / MathF.Max(0.01f, _tuning.MaxRunSpeedMps - dz), 0f, 1f);
-            moveInacc = MathF.Pow(t, 1.35f) * _tuning.MovingInaccuracyMaxDeg;
+            float stanceMult = stance switch
+            {
+                MovementStance.Crouch => _tuning.CrouchMoveInaccuracyMultiplier,
+                MovementStance.Walk => _tuning.WalkInaccuracyMultiplier,
+                _ => 1.0f
+            };
+            moveInacc = MathF.Pow(t, 1.35f) * _tuning.MovingInaccuracyMaxDeg * stanceMult;
         }
 
         float burstInacc = 0f;
         if (burstCount > _tuning.MaxBurstCleanShots)
         {
             int over = burstCount - _tuning.MaxBurstCleanShots;
-            burstInacc = MathF.Min(_tuning.OverBurstInaccuracyMaxDeg, over * _tuning.OverBurstInaccuracyPerShotDeg);
+            float crouchBonus = stance == MovementStance.Crouch ? _tuning.CrouchOverBurstMultiplier : 1.0f;
+            burstInacc = MathF.Min(_tuning.OverBurstInaccuracyMaxDeg, over * _tuning.OverBurstInaccuracyPerShotDeg) * crouchBonus;
         }
 
         return moveInacc + burstInacc;

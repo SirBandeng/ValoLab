@@ -1,5 +1,6 @@
-﻿using Raylib_cs;
+using Raylib_cs;
 using ValoLab.Arena;
+using ValoLab.Audio;
 using ValoLab.Core;
 using ValoLab.Data;
 using ValoLab.Ui;
@@ -24,10 +25,13 @@ internal static class Program
 
         UiFonts.Init();
 
+        using var music = new MusicManager(config);
+        music.Init();
+
         using var rawInput = new Win32RawInput();
         rawInput.Attach(WindowTitle);
 
-        var arena = new TrainingArena(config, rawInput, db);
+        var arena = new TrainingArena(config, rawInput, db, music);
 
         while (!Raylib.WindowShouldClose())
         {
@@ -37,6 +41,7 @@ internal static class Program
 
         rawInput.Dispose();
         Raylib.EnableCursor();
+        music.Dispose();
         UiFonts.Unload();
         Raylib.CloseWindow();
     }

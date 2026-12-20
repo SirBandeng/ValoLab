@@ -65,6 +65,7 @@ public sealed class GamesenseScreen
     private float _toastTimer;
 
     public bool RequestExitToDashboard { get; set; }
+    public bool IsTypingText => _tab == GamesenseTab.Replay && _activeField != ReplayField.None;
 
     public GamesenseScreen(ValoLabDb db)
     {
