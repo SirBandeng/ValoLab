@@ -1,0 +1,17 @@
+{
+  "MouseModel": "Shaga X (Wired)",
+  "NominalDpi": 1200,
+  "EffectiveDpi": 987.4,
+  "CurrentValorantSens": 0.35,
+  "AimStyle": "Wrist \u002B Claw Grip",
+  "UseWin32RawInput": false,
+  "AnchorValorantSens": null,
+  "AnchorLockedAt": null,
+  "BlindCandidateEdpis": [
+    240,
+    300,
+    360,
+    420,
+    480
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "dgSpecHash": "MxMqwulqp8M=",
+  "success": true,
+  "projectFilePath": "D:\\ValoLab\\ValoLab.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\lenov\\.nuget\\packages\\microsoft.data.sqlite\\11.0.1\\microsoft.data.sqlite.11.0.1.nupkg.sha512",
+    "C:\\Users\\lenov\\.nuget\\packages\\microsoft.data.sqlite.core\\11.0.1\\microsoft.data.sqlite.core.11.0.1.nupkg.sha512",
+    "C:\\Users\\lenov\\.nuget\\packages\\raylib-cs\\8.1.0\\raylib-cs.8.1.0.nupkg.sha512",
+    "C:\\Users\\lenov\\.nuget\\packages\\sqlite\\3.53.4\\sqlite.3.53.4.nupkg.sha512",
+    "C:\\Users\\lenov\\.nuget\\packages\\sqlitepclraw.bundle_e_sqlite3\\3.0.5\\sqlitepclraw.bundle_e_sqlite3.3.0.5.nupkg.sha512",
+    "C:\\Users\\lenov\\.nuget\\packages\\sqlitepclraw.config.e_sqlite3\\3.0.5\\sqlitepclraw.config.e_sqlite3.3.0.5.nupkg.sha512",
+    "C:\\Users\\lenov\\.nuget\\packages\\sqlitepclraw.core\\3.0.5\\sqlitepclraw.core.3.0.5.nupkg.sha512",
+    "C:\\Users\\lenov\\.nuget\\packages\\sqlitepclraw.provider.e_sqlite3\\3.0.5\\sqlitepclraw.provider.e_sqlite3.3.0.5.nupkg.sha512"
+  ],
+  "logs": []
+}
