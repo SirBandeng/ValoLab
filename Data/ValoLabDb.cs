@@ -64,6 +64,29 @@ public sealed class MatchLogRecord
     public double KdRatio => Deaths > 0 ? (double)Kills / Deaths : Kills;
 }
 
+public sealed class MovementSessionRecord
+{
+    public long Id { get; set; }
+    public string DateLocal { get; set; } = "";
+    public string TimestampLocal { get; set; } = "";
+    public string DrillMode { get; set; } = "DeadzoneRhythm";
+    public double DistanceM { get; set; }
+    public double DurationSec { get; set; }
+    public int TotalShots { get; set; }
+    public int Hits { get; set; }
+    public int CleanShots { get; set; }
+    public int EarlyShots { get; set; }
+    public int LateShots { get; set; }
+    public int OverBurstShots { get; set; }
+    public double AccuracyPct { get; set; }
+    public double CleanPct { get; set; }
+    public double AvgSpeedMps { get; set; }
+    public double AvgStationaryMs { get; set; }
+    public double AvgFlipDeadzoneMs { get; set; }
+    public double CompositeScore { get; set; }
+    public double SensUsed { get; set; }
+    public double EffectiveDpi { get; set; }
+}
 public sealed class ValoLabDb
 {
     public string DbPath { get; }
@@ -137,6 +160,29 @@ public sealed class ValoLabDb
                     death_cause TEXT NOT NULL,
                     note TEXT NOT NULL,
                     readiness_id INTEGER NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS movement_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    date_local TEXT NOT NULL,
+                    timestamp_local TEXT NOT NULL,
+                    drill_mode TEXT NOT NULL,
+                    distance_m REAL NOT NULL,
+                    duration_sec REAL NOT NULL,
+                    total_shots INTEGER NOT NULL,
+                    hits INTEGER NOT NULL,
+                    clean_shots INTEGER NOT NULL,
+                    early_shots INTEGER NOT NULL,
+                    late_shots INTEGER NOT NULL,
+                    overburst_shots INTEGER NOT NULL,
+                    accuracy_pct REAL NOT NULL,
+                    clean_pct REAL NOT NULL,
+                    avg_speed_mps REAL NOT NULL,
+                    avg_stationary_ms REAL NOT NULL,
+                    avg_flip_deadzone_ms REAL NOT NULL,
+                    composite_score REAL NOT NULL,
+                    sens_used REAL NOT NULL,
+                    effective_dpi REAL NOT NULL
                 );
                 """;
             cmd.ExecuteNonQuery();
@@ -438,5 +484,93 @@ public sealed class ValoLabDb
         cmd.CommandText = "DELETE FROM match_logs WHERE id = $id;";
         cmd.Parameters.AddWithValue("$id", id);
         return cmd.ExecuteNonQuery() > 0;
+    }
+
+    public long InsertMovementSession(MovementSessionRecord rec)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO movement_sessions
+                (date_local, timestamp_local, drill_mode, distance_m, duration_sec,
+                 total_shots, hits, clean_shots, early_shots, late_shots, overburst_shots,
+                 accuracy_pct, clean_pct, avg_speed_mps, avg_stationary_ms, avg_flip_deadzone_ms,
+                 composite_score, sens_used, effective_dpi)
+            VALUES
+                ($date, $ts, $drill, $dist, $dur,
+                 $tot, $hits, $clean, $early, $late, $over,
+                 $acc, $cleanPct, $spd, $statMs, $flipMs,
+                 $comp, $sens, $dpi);
+            SELECT last_insert_rowid();
+            """;
+        cmd.Parameters.AddWithValue("$date", rec.DateLocal);
+        cmd.Parameters.AddWithValue("$ts", rec.TimestampLocal);
+        cmd.Parameters.AddWithValue("$drill", rec.DrillMode);
+        cmd.Parameters.AddWithValue("$dist", rec.DistanceM);
+        cmd.Parameters.AddWithValue("$dur", rec.DurationSec);
+        cmd.Parameters.AddWithValue("$tot", rec.TotalShots);
+        cmd.Parameters.AddWithValue("$hits", rec.Hits);
+        cmd.Parameters.AddWithValue("$clean", rec.CleanShots);
+        cmd.Parameters.AddWithValue("$early", rec.EarlyShots);
+        cmd.Parameters.AddWithValue("$late", rec.LateShots);
+        cmd.Parameters.AddWithValue("$over", rec.OverBurstShots);
+        cmd.Parameters.AddWithValue("$acc", rec.AccuracyPct);
+        cmd.Parameters.AddWithValue("$cleanPct", rec.CleanPct);
+        cmd.Parameters.AddWithValue("$spd", rec.AvgSpeedMps);
+        cmd.Parameters.AddWithValue("$statMs", rec.AvgStationaryMs);
+        cmd.Parameters.AddWithValue("$flipMs", rec.AvgFlipDeadzoneMs);
+        cmd.Parameters.AddWithValue("$comp", rec.CompositeScore);
+        cmd.Parameters.AddWithValue("$sens", rec.SensUsed);
+        cmd.Parameters.AddWithValue("$dpi", rec.EffectiveDpi);
+
+        long id = Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+        rec.Id = id;
+        return id;
+    }
+
+    public List<MovementSessionRecord> GetMovementSessions(int limit = 100)
+    {
+        var list = new List<MovementSessionRecord>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, date_local, timestamp_local, drill_mode, distance_m, duration_sec,
+                   total_shots, hits, clean_shots, early_shots, late_shots, overburst_shots,
+                   accuracy_pct, clean_pct, avg_speed_mps, avg_stationary_ms, avg_flip_deadzone_ms,
+                   composite_score, sens_used, effective_dpi
+            FROM movement_sessions
+            ORDER BY id DESC
+            LIMIT $limit;
+            """;
+        cmd.Parameters.AddWithValue("$limit", limit);
+
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new MovementSessionRecord
+            {
+                Id = r.GetInt64(0),
+                DateLocal = r.GetString(1),
+                TimestampLocal = r.GetString(2),
+                DrillMode = r.GetString(3),
+                DistanceM = r.GetDouble(4),
+                DurationSec = r.GetDouble(5),
+                TotalShots = r.GetInt32(6),
+                Hits = r.GetInt32(7),
+                CleanShots = r.GetInt32(8),
+                EarlyShots = r.GetInt32(9),
+                LateShots = r.GetInt32(10),
+                OverBurstShots = r.GetInt32(11),
+                AccuracyPct = r.GetDouble(12),
+                CleanPct = r.GetDouble(13),
+                AvgSpeedMps = r.GetDouble(14),
+                AvgStationaryMs = r.GetDouble(15),
+                AvgFlipDeadzoneMs = r.GetDouble(16),
+                CompositeScore = r.GetDouble(17),
+                SensUsed = r.GetDouble(18),
+                EffectiveDpi = r.GetDouble(19)
+            });
+        }
+        return list;
     }
 }

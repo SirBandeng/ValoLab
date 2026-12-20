@@ -9,6 +9,7 @@ using ValoLab.Dashboard;
 using ValoLab.Data;
 using ValoLab.Readiness;
 using ValoLab.Ui;
+using ValoLab.Movement;
 
 namespace ValoLab.Arena;
 
@@ -18,7 +19,8 @@ public enum ArenaMode
     AimDrill,
     RulerTest,
     Calibration,
-    Readiness
+    Readiness,
+    Movement
 }
 
 public sealed class TrainingArena
@@ -35,6 +37,7 @@ public sealed class TrainingArena
     private readonly ReadinessEngine _readiness;
     private readonly DashboardScreen _dashboard;
     private readonly Random _rng = new();
+    private readonly MovementTrainerEngine _movement;
 
     private readonly float[] _distances = { 10f, 15f, 25f, 35f };
     private readonly double[] _rulerPresetsCm = { 10.0, 15.55, 20.0, 31.10 };
@@ -87,6 +90,7 @@ public sealed class TrainingArena
         _db = db;
         _calibration = new CalibrationEngine(config, rec => _db.InsertCalibrationSession(rec));
         _readiness = new ReadinessEngine(config, db);
+        _movement = new MovementTrainerEngine(config, db);
         _dashboard = new DashboardScreen(config, db);
         SpawnTarget(initial: true);
     }
@@ -147,6 +151,10 @@ public sealed class TrainingArena
             case ArenaMode.Readiness:
                 _readiness.Enter();
                 ApplyCursorLock(_readiness.NeedsCursorLock);
+                break;
+            case ArenaMode.Movement:
+                _movement.Enter();
+                ApplyCursorLock(_movement.NeedsCursorLock);
                 break;
         }
     }
@@ -237,6 +245,7 @@ public sealed class TrainingArena
             case DashboardAction.ToggleFullscreen: ToggleFullscreen(); break;
             case DashboardAction.ToggleFps: ToggleFps(); break;
             case DashboardAction.ToggleInput: ToggleInputSource(); break;
+            case DashboardAction.OpenMovement: SwitchMode(ArenaMode.Movement); break;
         }
     }
 
@@ -274,7 +283,7 @@ public sealed class TrainingArena
 
     private void UpdateNonDashboard(float dt)
     {
-        if (Raylib.IsKeyPressed(KeyboardKey.C) && (_mode == ArenaMode.AimDrill || _mode == ArenaMode.RulerTest || _calibration.NeedsCursorLock || _readiness.NeedsCursorLock))
+        if (Raylib.IsKeyPressed(KeyboardKey.C) && (_mode == ArenaMode.AimDrill || _mode == ArenaMode.RulerTest || _calibration.NeedsCursorLock || _readiness.NeedsCursorLock || (_mode == ArenaMode.Movement && _movement.NeedsCursorLock)))
         {
             ArenaVisuals.CycleCrosshairPreset();
             ShowStatus($"Crosshair: {ArenaVisuals.ActiveCrosshairName}");
@@ -282,6 +291,11 @@ public sealed class TrainingArena
 
         if (_mode == ArenaMode.AimDrill || _mode == ArenaMode.RulerTest)
         {
+            if (Raylib.IsKeyPressed(KeyboardKey.F4))
+            {
+                SwitchMode(ArenaMode.Movement);
+                return;
+            }
             if (Raylib.IsKeyPressed(KeyboardKey.I)) ToggleInputSource();
             if (Raylib.IsKeyPressed(KeyboardKey.F2))
             {
@@ -297,6 +311,7 @@ public sealed class TrainingArena
 
         bool canPause = _mode switch
         {
+            ArenaMode.Movement => _movement.NeedsCursorLock,
             ArenaMode.Calibration => _calibration.NeedsCursorLock,
             ArenaMode.Readiness => _readiness.NeedsCursorLock,
             _ => true
@@ -318,6 +333,12 @@ public sealed class TrainingArena
         if (_mode == ArenaMode.Readiness)
         {
             UpdateReadinessMode(dt);
+            return;
+        }
+
+        if (_mode == ArenaMode.Movement)
+        {
+            UpdateMovementMode(dt);
             return;
         }
 
@@ -436,6 +457,38 @@ public sealed class TrainingArena
         }
     }
 
+    private void UpdateMovementMode(float dt)
+    {
+        if (IsPaused)
+        {
+            if (Raylib.IsMouseButtonPressed(MouseButton.Left)) LockCursor();
+            return;
+        }
+
+        ApplyCursorLock(_movement.NeedsCursorLock);
+        var (rawDx, rawDy) = _rawInput.ConsumeDelta();
+        Vector2 raylibDelta = Raylib.GetMouseDelta();
+        if (_skipFirstDelta || !_cursorLocked)
+        {
+            _skipFirstDelta = false;
+            rawDx = 0; rawDy = 0; raylibDelta = Vector2.Zero;
+        }
+
+        bool useRaw = _config.UseWin32RawInput && _rawInput.IsAttached;
+        _movement.Update(dt, useRaw ? rawDx : raylibDelta.X, useRaw ? rawDy : raylibDelta.Y, useRaw, _isFullscreen);
+        ApplyCursorLock(_movement.NeedsCursorLock);
+
+        if (_movement.ExitTarget == MovementExitTarget.Dashboard)
+        {
+            _movement.ExitTarget = MovementExitTarget.None;
+            SwitchMode(ArenaMode.Dashboard);
+        }
+        else if (_movement.ExitTarget == MovementExitTarget.AimDrill)
+        {
+            _movement.ExitTarget = MovementExitTarget.None;
+            SwitchMode(ArenaMode.AimDrill);
+        }
+    }
     private void HandleRulerHotkeys()
     {
         if (Raylib.IsKeyPressed(KeyboardKey.X) || Raylib.IsKeyPressed(KeyboardKey.R)) { ResetRulerTest(); return; }
@@ -503,22 +556,25 @@ public sealed class TrainingArena
 
         double rYaw = _mode switch
         {
+            ArenaMode.Movement => _movement.YawDeg,
             ArenaMode.Calibration => _calibration.YawDeg,
             ArenaMode.Readiness => _readiness.YawDeg,
             _ => YawDeg
         };
         double rPitch = _mode switch
         {
+            ArenaMode.Movement => _movement.PitchDeg,
             ArenaMode.Calibration => _calibration.PitchDeg,
             ArenaMode.Readiness => _readiness.PitchDeg,
             _ => PitchDeg
         };
 
         Vector3 forward = AimMath.AnglesToForward(rYaw, rPitch);
+        Vector3 camPos = _mode == ArenaMode.Movement ? _movement.CameraPos : CameraPos;
         var camera = new Camera3D
         {
-            Position = CameraPos,
-            Target = CameraPos + forward,
+            Position = camPos,
+            Target = camPos + forward,
             Up = Vector3.UnitY,
             FovY = AimMath.ComputeVerticalFovDeg(aspect),
             Projection = CameraProjection.Perspective
@@ -529,6 +585,7 @@ public sealed class TrainingArena
 
         bool draw3d = _mode switch
         {
+            ArenaMode.Movement => _movement.NeedsCursorLock,
             ArenaMode.Readiness => _readiness.NeedsCursorLock,
             _ => true
         };
@@ -538,6 +595,7 @@ public sealed class TrainingArena
             Raylib.BeginMode3D(camera);
             if (_mode == ArenaMode.Calibration) _calibration.RenderWorld();
             else if (_mode == ArenaMode.Readiness) _readiness.RenderWorld();
+            else if (_mode == ArenaMode.Movement) _movement.RenderWorld();
             else
             {
                 ArenaVisuals.DrawFloorGrid();
@@ -560,6 +618,7 @@ public sealed class TrainingArena
 
         if (_mode == ArenaMode.Calibration) _calibration.RenderHud(w, h, Raylib.GetFPS());
         else if (_mode == ArenaMode.Readiness) _readiness.RenderHud(w, h, Raylib.GetFPS());
+        else if (_mode == ArenaMode.Movement) _movement.RenderHud(w, h, Raylib.GetFPS());
         else
         {
             DrawCrosshair(w, h);
