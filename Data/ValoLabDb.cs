@@ -87,6 +87,37 @@ public sealed class MovementSessionRecord
     public double SensUsed { get; set; }
     public double EffectiveDpi { get; set; }
 }
+
+public sealed class GamesenseQuizRecord
+{
+    public long Id { get; set; }
+    public string DateLocal { get; set; } = "";
+    public string TimestampLocal { get; set; } = "";
+    public string CategoryFilter { get; set; } = "All";
+    public int TotalQuestions { get; set; }
+    public int CorrectCount { get; set; }
+    public double AccuracyPct { get; set; }
+    public double AvgDecisionMs { get; set; }
+    public string WeakestCategory { get; set; } = "";
+    public string AnswersJson { get; set; } = "[]";
+}
+
+public sealed class ReplayReviewRecord
+{
+    public long Id { get; set; }
+    public string DateLocal { get; set; } = "";
+    public string TimestampLocal { get; set; } = "";
+    public string MapName { get; set; } = "Ascent";
+    public string RoundLabel { get; set; } = "R01";
+    public string MatchResult { get; set; } = "LOSS"; // WIN | LOSS | DRAW
+    public string DeathCause { get; set; } = "Ego Peek";
+    public int ChecksPassed { get; set; }
+    public int ChecksTotal { get; set; } = 6;
+    public int ChecksMask { get; set; }
+    public string LessonNote { get; set; } = "";
+    public long? MatchLogId { get; set; }
+}
+
 public sealed class ValoLabDb
 {
     public string DbPath { get; }
@@ -183,6 +214,34 @@ public sealed class ValoLabDb
                     composite_score REAL NOT NULL,
                     sens_used REAL NOT NULL,
                     effective_dpi REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS gamesense_quiz_sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    date_local TEXT NOT NULL,
+                    timestamp_local TEXT NOT NULL,
+                    category_filter TEXT NOT NULL,
+                    total_questions INTEGER NOT NULL,
+                    correct_count INTEGER NOT NULL,
+                    accuracy_pct REAL NOT NULL,
+                    avg_decision_ms REAL NOT NULL,
+                    weakest_category TEXT NOT NULL,
+                    answers_json TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS replay_reviews (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    date_local TEXT NOT NULL,
+                    timestamp_local TEXT NOT NULL,
+                    map_name TEXT NOT NULL,
+                    round_label TEXT NOT NULL,
+                    match_result TEXT NOT NULL,
+                    death_cause TEXT NOT NULL,
+                    checks_passed INTEGER NOT NULL,
+                    checks_total INTEGER NOT NULL,
+                    checks_mask INTEGER NOT NULL,
+                    lesson_note TEXT NOT NULL,
+                    match_log_id INTEGER NULL
                 );
                 """;
             cmd.ExecuteNonQuery();
@@ -572,5 +631,155 @@ public sealed class ValoLabDb
             });
         }
         return list;
+    }
+
+    public long? GetLatestMatchLogIdForDate(string dateLocal)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id FROM match_logs WHERE date_local = $d ORDER BY id DESC LIMIT 1;";
+        cmd.Parameters.AddWithValue("$d", dateLocal);
+        object? val = cmd.ExecuteScalar();
+        return val == null || val == DBNull.Value ? null : Convert.ToInt64(val, CultureInfo.InvariantCulture);
+    }
+
+    public long InsertGamesenseQuizSession(GamesenseQuizRecord rec)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO gamesense_quiz_sessions
+                (date_local, timestamp_local, category_filter, total_questions, correct_count,
+                 accuracy_pct, avg_decision_ms, weakest_category, answers_json)
+            VALUES
+                ($date, $ts, $filter, $tot, $ok,
+                 $acc, $ms, $weak, $json);
+            SELECT last_insert_rowid();
+            """;
+        cmd.Parameters.AddWithValue("$date", rec.DateLocal);
+        cmd.Parameters.AddWithValue("$ts", rec.TimestampLocal);
+        cmd.Parameters.AddWithValue("$filter", rec.CategoryFilter);
+        cmd.Parameters.AddWithValue("$tot", rec.TotalQuestions);
+        cmd.Parameters.AddWithValue("$ok", rec.CorrectCount);
+        cmd.Parameters.AddWithValue("$acc", rec.AccuracyPct);
+        cmd.Parameters.AddWithValue("$ms", rec.AvgDecisionMs);
+        cmd.Parameters.AddWithValue("$weak", rec.WeakestCategory ?? "");
+        cmd.Parameters.AddWithValue("$json", rec.AnswersJson ?? "[]");
+
+        long id = Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+        rec.Id = id;
+        return id;
+    }
+
+    public List<GamesenseQuizRecord> GetGamesenseQuizSessions(int limit = 100)
+    {
+        var list = new List<GamesenseQuizRecord>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, date_local, timestamp_local, category_filter, total_questions, correct_count,
+                   accuracy_pct, avg_decision_ms, weakest_category, answers_json
+            FROM gamesense_quiz_sessions
+            ORDER BY id DESC
+            LIMIT $limit;
+            """;
+        cmd.Parameters.AddWithValue("$limit", limit);
+
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new GamesenseQuizRecord
+            {
+                Id = r.GetInt64(0),
+                DateLocal = r.GetString(1),
+                TimestampLocal = r.GetString(2),
+                CategoryFilter = r.GetString(3),
+                TotalQuestions = r.GetInt32(4),
+                CorrectCount = r.GetInt32(5),
+                AccuracyPct = r.GetDouble(6),
+                AvgDecisionMs = r.GetDouble(7),
+                WeakestCategory = r.GetString(8),
+                AnswersJson = r.GetString(9)
+            });
+        }
+        return list;
+    }
+
+    public long InsertReplayReview(ReplayReviewRecord rec)
+    {
+        if (!rec.MatchLogId.HasValue)
+            rec.MatchLogId = GetLatestMatchLogIdForDate(rec.DateLocal);
+
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO replay_reviews
+                (date_local, timestamp_local, map_name, round_label, match_result, death_cause,
+                 checks_passed, checks_total, checks_mask, lesson_note, match_log_id)
+            VALUES
+                ($date, $ts, $map, $round, $res, $cause,
+                 $passed, $total, $mask, $note, $mid);
+            SELECT last_insert_rowid();
+            """;
+        cmd.Parameters.AddWithValue("$date", rec.DateLocal);
+        cmd.Parameters.AddWithValue("$ts", rec.TimestampLocal);
+        cmd.Parameters.AddWithValue("$map", rec.MapName);
+        cmd.Parameters.AddWithValue("$round", rec.RoundLabel);
+        cmd.Parameters.AddWithValue("$res", rec.MatchResult);
+        cmd.Parameters.AddWithValue("$cause", rec.DeathCause);
+        cmd.Parameters.AddWithValue("$passed", rec.ChecksPassed);
+        cmd.Parameters.AddWithValue("$total", rec.ChecksTotal);
+        cmd.Parameters.AddWithValue("$mask", rec.ChecksMask);
+        cmd.Parameters.AddWithValue("$note", rec.LessonNote ?? "");
+        cmd.Parameters.AddWithValue("$mid", (object?)rec.MatchLogId ?? DBNull.Value);
+
+        long id = Convert.ToInt64(cmd.ExecuteScalar(), CultureInfo.InvariantCulture);
+        rec.Id = id;
+        return id;
+    }
+
+    public List<ReplayReviewRecord> GetReplayReviews(int limit = 150)
+    {
+        var list = new List<ReplayReviewRecord>();
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT id, date_local, timestamp_local, map_name, round_label, match_result, death_cause,
+                   checks_passed, checks_total, checks_mask, lesson_note, match_log_id
+            FROM replay_reviews
+            ORDER BY id DESC
+            LIMIT $limit;
+            """;
+        cmd.Parameters.AddWithValue("$limit", limit);
+
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            list.Add(new ReplayReviewRecord
+            {
+                Id = r.GetInt64(0),
+                DateLocal = r.GetString(1),
+                TimestampLocal = r.GetString(2),
+                MapName = r.GetString(3),
+                RoundLabel = r.GetString(4),
+                MatchResult = r.GetString(5),
+                DeathCause = r.GetString(6),
+                ChecksPassed = r.GetInt32(7),
+                ChecksTotal = r.GetInt32(8),
+                ChecksMask = r.GetInt32(9),
+                LessonNote = r.GetString(10),
+                MatchLogId = r.IsDBNull(11) ? null : r.GetInt64(11)
+            });
+        }
+        return list;
+    }
+
+    public bool DeleteReplayReview(long id)
+    {
+        using var conn = OpenConnection();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "DELETE FROM replay_reviews WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$id", id);
+        return cmd.ExecuteNonQuery() > 0;
     }
 }

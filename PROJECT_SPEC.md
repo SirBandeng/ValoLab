@@ -19,4 +19,4 @@ Mengatasi inkonsistensi rank Gold–Platinum akibat perbedaan mood, ketegangan t
 - [x] **M3 — Blind A/B/C Calibration (3 Hari):** Uji acak tanpa menampilkan angka sens (`240–480 eDPI`), skor komposit objektif, kunci 1 Anchor Sens.
 - [x] **M4 — SQLite + UI Dashboard (rlImGui):** Daily Readiness Check (Hijau/Kuning/Merah) + Log Pasca-Match (<30 detik).
 - [x] **Fase 2 — Movement & Deadzoning Trainer:** Kurva akselerasi/deselerasi A/D + indikator kecepatan & ritme strafe-burst.
-- [ ] **Fase 3 — Gamesense & Review Companion:** Micro-quiz skenario + checklist evaluasi untuk fitur Replay Valorant.
+- [x] **Fase 3 — Gamesense & Review Companion:** Micro-quiz skenario + checklist evaluasi untuk fitur Replay Valorant.

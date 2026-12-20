@@ -7,6 +7,7 @@ using Raylib_cs;
 using ValoLab.Calibration;
 using ValoLab.Core;
 using ValoLab.Data;
+using ValoLab.Gamesense;
 using ValoLab.Ui;
 
 namespace ValoLab.Dashboard;
@@ -27,6 +28,7 @@ public enum DashboardAction
     OpenAimDrill,
     OpenRulerTest,
     OpenMovement,
+    OpenGamesense,
     ToggleFullscreen,
     ToggleFps,
     ToggleInput
@@ -35,7 +37,7 @@ public enum DashboardAction
 public sealed class DashboardScreen
 {
     private enum TextField { None, Kills, Deaths, Assists, HsPct, Note }
-    private enum HistoryTab { Readiness, Movement, Calibration }
+    private enum HistoryTab { Readiness, Movement, Quiz, Replay, Calibration }
 
     private static readonly Color ColMovement = new((byte)115, (byte)188, (byte)255, (byte)255);
 
@@ -53,6 +55,8 @@ public sealed class DashboardScreen
     private List<ReadinessRecord> _readiness = new();
     private List<MatchLogRecord> _matches = new();
     private List<MovementSessionRecord> _movements = new();
+    private List<GamesenseQuizRecord> _quizSessions = new();
+    private List<ReplayReviewRecord> _replayReviews = new();
     private List<CalibrationDayRecord> _calibrations = new();
     private List<AnchorAggregateRow> _anchorRows = new();
     private int _calDistinctDays;
@@ -84,6 +88,8 @@ public sealed class DashboardScreen
         _readiness = _db.GetReadinessRecords(120);
         _matches = _db.GetMatchLogs(200);
         _movements = _db.GetMovementSessions(100);
+        _quizSessions = _db.GetGamesenseQuizSessions(100);
+        _replayReviews = _db.GetReplayReviews(150);
         _calibrations = _db.GetCalibrationSessions();
         _calDistinctDays = _db.GetCalibrationDistinctDays(_calibrations);
         _anchorRows = _db.BuildAnchorAggregates(_config.EffectiveDpi, _calibrations);
@@ -156,39 +162,42 @@ public sealed class DashboardScreen
         UiKit.DrawText("ValoLab", 64f, 18f, 20f, UiTheme.Text, FontWeight.Bold);
         UiKit.DrawText("Aim & Readiness", 64f, 41f, 12f, UiTheme.Dim, FontWeight.Regular);
 
-        float y = 84f;
+        float y = 82f;
         UiKit.DrawText("MENU", 20f, y, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.7f);
-        y += 22f;
-        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 40f), "Overview", NavIcon.Grid, _activeTab == DashboardTab.Overview))
+        y += 20f;
+        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 38f), "Overview", NavIcon.Grid, _activeTab == DashboardTab.Overview))
             SwitchTab(DashboardTab.Overview);
-        y += 45f;
-        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 40f), "Log Match", NavIcon.Plus, _activeTab == DashboardTab.LogMatch))
+        y += 42f;
+        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 38f), "Log Match", NavIcon.Plus, _activeTab == DashboardTab.LogMatch))
             SwitchTab(DashboardTab.LogMatch);
-        y += 45f;
-        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 40f), "Riwayat", NavIcon.History, _activeTab == DashboardTab.History))
+        y += 42f;
+        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 38f), "Riwayat", NavIcon.History, _activeTab == DashboardTab.History))
             SwitchTab(DashboardTab.History);
-        y += 45f;
-        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 40f), "Profil", NavIcon.Sliders, _activeTab == DashboardTab.Profile))
+        y += 42f;
+        if (UiKit.DrawNavButton(new Rectangle(14f, y, sideW - 28f, 38f), "Profil", NavIcon.Sliders, _activeTab == DashboardTab.Profile))
             SwitchTab(DashboardTab.Profile);
 
-        y += 62f;
-        UiKit.DrawDividerH(18f, y - 16f, sideW - 36f);
+        y += 54f;
+        UiKit.DrawDividerH(18f, y - 14f, sideW - 36f);
         UiKit.DrawText("MODE LATIHAN", 20f, y, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.7f);
-        y += 22f;
+        y += 20f;
 
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 38f), "Readiness Check", UiTheme.Teal, highlight: true))
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Readiness Check", UiTheme.Teal, highlight: true))
             action = DashboardAction.OpenReadiness;
-        y += 44f;
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 38f), "Movement Trainer", ColMovement))
+        y += 41f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Movement Trainer", ColMovement))
             action = DashboardAction.OpenMovement;
-        y += 44f;
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 38f), "Blind Calib (M3)", UiTheme.Yellow))
+        y += 41f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Gamesense & Replay", GamesenseScreen.Accent))
+            action = DashboardAction.OpenGamesense;
+        y += 41f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Blind Calib (M3)", UiTheme.Yellow))
             action = DashboardAction.OpenCalibration;
-        y += 44f;
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 38f), "Aim Drill 3D", UiTheme.Green))
+        y += 41f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Aim Drill 3D", UiTheme.Green))
             action = DashboardAction.OpenAimDrill;
-        y += 44f;
-        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 38f), "Ruler Test (DPI)", UiTheme.Muted))
+        y += 41f;
+        if (UiKit.DrawQuickModeButton(new Rectangle(14f, y, sideW - 28f, 36f), "Ruler Test (DPI)", UiTheme.Muted))
             action = DashboardAction.OpenRulerTest;
 
         // Footer status card
@@ -356,6 +365,23 @@ public sealed class DashboardScreen
                 return $"Movement terakhir ({FormatDrillShort(latestM.DrillMode)}): {earlyPct:0}% tembakan Early (masih bergerak). Tunggu bar masuk zona hijau sebelum menembak.";
             if (latestM.CleanPct >= 75.0 && latestM.AccuracyPct >= 65.0)
                 return $"Movement terakhir ({FormatDrillShort(latestM.DrillMode)}) rapi: Clean {latestM.CleanPct:0}% · Akurasi {latestM.AccuracyPct:0}%. Lanjut naik jarak atau mode Peek & Clear.";
+        }
+
+        if (_quizSessions.Count > 0)
+        {
+            var weak = _quizSessions
+                .Where(q => !string.IsNullOrWhiteSpace(q.WeakestCategory) && q.WeakestCategory != "Tidak Ada")
+                .GroupBy(q => q.WeakestCategory)
+                .OrderByDescending(g => g.Count())
+                .FirstOrDefault();
+            if (weak != null)
+                return $"Fokus Gamesense paling sering meleset: {GamesenseCatalog.FormatCategoryFromCode(weak.Key)}. Ulangi Micro-Quiz atau tandai di Checklist Replay.";
+        }
+
+        if (_replayReviews.Count > 0)
+        {
+            double avgChk = _replayReviews.Average(r => r.ChecksPassed);
+            return $"Rata-rata disiplin Replay kamu {avgChk:0.0}/6 dari {_replayReviews.Count} ronde tersimpan. Tonton 2–3 kematian terbesar pasca-match untuk konsistensi.";
         }
 
         if (!_config.AnchorValorantSens.HasValue)
@@ -742,17 +768,32 @@ public sealed class DashboardScreen
         UiKit.DrawText("Riwayat & Agregasi Data", x, 18f, 24f, UiTheme.Text, FontWeight.Bold);
         UiKit.DrawText("Seluruh data tersimpan lokal di SQLite (valolab.db).", x, 50f, 13.5f, UiTheme.Muted, FontWeight.Regular);
 
-        if (UiKit.DrawPill(new Rectangle(x, 82f, 184f, 36f), $"Readiness ({_readiness.Count})", _historyTab == HistoryTab.Readiness, UiTheme.Teal, UiTheme.TealSoft))
+        float px = x;
+        if (UiKit.DrawPill(new Rectangle(px, 82f, 150f, 36f), $"Readiness ({_readiness.Count})", _historyTab == HistoryTab.Readiness, UiTheme.Teal, UiTheme.TealSoft, 12.5f))
         {
             _historyTab = HistoryTab.Readiness;
             _scrollOffset = 0;
         }
-        if (UiKit.DrawPill(new Rectangle(x + 194f, 82f, 184f, 36f), $"Movement ({_movements.Count})", _historyTab == HistoryTab.Movement, ColMovement, UiTheme.CardAlt))
+        px += 158f;
+        if (UiKit.DrawPill(new Rectangle(px, 82f, 150f, 36f), $"Movement ({_movements.Count})", _historyTab == HistoryTab.Movement, ColMovement, UiTheme.CardAlt, 12.5f))
         {
             _historyTab = HistoryTab.Movement;
             _scrollOffset = 0;
         }
-        if (UiKit.DrawPill(new Rectangle(x + 388f, 82f, 196f, 36f), $"Kalibrasi M3 ({_calibrations.Count})", _historyTab == HistoryTab.Calibration, UiTheme.Teal, UiTheme.TealSoft))
+        px += 158f;
+        if (UiKit.DrawPill(new Rectangle(px, 82f, 134f, 36f), $"Quiz ({_quizSessions.Count})", _historyTab == HistoryTab.Quiz, GamesenseScreen.Accent, GamesenseScreen.AccentSoft, 12.5f))
+        {
+            _historyTab = HistoryTab.Quiz;
+            _scrollOffset = 0;
+        }
+        px += 142f;
+        if (UiKit.DrawPill(new Rectangle(px, 82f, 140f, 36f), $"Replay ({_replayReviews.Count})", _historyTab == HistoryTab.Replay, UiTheme.Green, UiTheme.GreenSoft, 12.5f))
+        {
+            _historyTab = HistoryTab.Replay;
+            _scrollOffset = 0;
+        }
+        px += 148f;
+        if (UiKit.DrawPill(new Rectangle(px, 82f, 166f, 36f), $"Kalibrasi M3 ({_calibrations.Count})", _historyTab == HistoryTab.Calibration, UiTheme.Teal, UiTheme.TealSoft, 12.5f))
         {
             _historyTab = HistoryTab.Calibration;
             _scrollOffset = 0;
@@ -766,6 +807,12 @@ public sealed class DashboardScreen
 
         if (_historyTab == HistoryTab.Movement)
             return DrawMovementHistoryView(box, tx, tw);
+
+        if (_historyTab == HistoryTab.Quiz)
+            return DrawQuizHistoryView(box, tx, tw);
+
+        if (_historyTab == HistoryTab.Replay)
+            return DrawReplayHistoryView(box, tx, tw);
 
         if (_historyTab == HistoryTab.Readiness)
         {
@@ -915,7 +962,7 @@ public sealed class DashboardScreen
         float lw = (cw - gap) * 0.54f;
         float rw = cw - gap - lw;
         float y = 84f;
-        float ch = MathF.Min(504f, h - y - 24f);
+        float ch = MathF.Min(572f, h - y - 24f);
 
         var left = new Rectangle(x, y, lw, ch);
         UiKit.DrawCardElevated(left, UiTheme.Card, UiTheme.Border, 12f);
@@ -961,9 +1008,11 @@ public sealed class DashboardScreen
         DrawKv(right, ref r2y, "Sesi Kalibrasi M3", $"{_calibrations.Count} ({_calDistinctDays}/3 hari)", FontWeight.Mono);
         DrawKv(right, ref r2y, "Readiness Checks", $"{_readiness.Count}", FontWeight.Mono);
         DrawKv(right, ref r2y, "Sesi Movement", $"{_movements.Count}", FontWeight.Mono);
+        DrawKv(right, ref r2y, "Quiz Gamesense", $"{_quizSessions.Count}", FontWeight.Mono);
+        DrawKv(right, ref r2y, "Evaluasi Replay", $"{_replayReviews.Count}", FontWeight.Mono);
         DrawKv(right, ref r2y, "Match Logs", $"{_matches.Count}", FontWeight.Mono);
 
-        var guardBox = new Rectangle(right.X + 22f, right.Y + 240f, right.Width - 44f, right.Height - 262f);
+        var guardBox = new Rectangle(right.X + 22f, right.Y + 292f, right.Width - 44f, right.Height - 314f);
         UiKit.DrawCard(guardBox, UiTheme.InputBg, UiTheme.Divider, 10f);
         UiKit.DrawText("BATASAN WAJIB (PROJECT_SPEC)", guardBox.X + 18f, guardBox.Y + 16f, 11f, UiTheme.Green, FontWeight.SemiBold, 0.5f);
 
@@ -974,7 +1023,7 @@ public sealed class DashboardScreen
         DrawGuardItem(guardBox.X + 18f, ref gy, "Tutup app saat queue untuk ekstra RAM", UiTheme.Muted);
 
         UiKit.DrawText("Font kustom opsional: Assets/Fonts/Inter-*.ttf", guardBox.X + 18f, guardBox.Y + guardBox.Height - 48f, 11.5f, UiTheme.Dim);
-        UiKit.DrawText("Fase berikut: Gamesense & Review (Fase 3)", guardBox.X + 18f, guardBox.Y + guardBox.Height - 28f, 12.5f, UiTheme.Teal, FontWeight.SemiBold);
+        UiKit.DrawText("Fase 1–3 aktif · Fokus evaluasi data konsisten", guardBox.X + 18f, guardBox.Y + guardBox.Height - 28f, 12.5f, UiTheme.Green, FontWeight.SemiBold);
 
         return action;
     }
@@ -1211,6 +1260,135 @@ public sealed class DashboardScreen
         UiKit.DrawCard(rect, UiTheme.InputBg, UiTheme.Divider, 8f);
         UiKit.DrawText(label, rect.X + 12f, rect.Y + 8f, 10f, UiTheme.Dim, FontWeight.SemiBold, 0.4f);
         UiKit.DrawText(value, rect.X + 12f, rect.Y + 25f, 19f, valueCol, FontWeight.Mono);
+    }
+
+    private DashboardAction DrawQuizHistoryView(Rectangle box, float tx, float tw)
+    {
+        if (_quizSessions.Count == 0)
+        {
+            var centerTxt = new Rectangle(box.X, box.Y, box.Width, box.Height - 44f);
+            UiKit.DrawTextCentered("Belum ada riwayat Micro-Quiz Gamesense (Fase 3).", centerTxt, 14f, UiTheme.Dim, FontWeight.Regular);
+            var btn = new Rectangle(box.X + (box.Width - 220f) * 0.5f, box.Y + box.Height * 0.5f + 8f, 220f, 38f);
+            if (UiKit.DrawPrimaryButton(btn, "Mulai Gamesense Quiz", 13.5f))
+                return DashboardAction.OpenGamesense;
+            return DashboardAction.None;
+        }
+
+        var recent = _quizSessions.Take(10).ToList();
+        double avgAcc = recent.Average(q => q.AccuracyPct);
+        double avgSec = recent.Average(q => q.AvgDecisionMs) / 1000.0;
+        string topWeak = recent
+            .Where(q => !string.IsNullOrWhiteSpace(q.WeakestCategory) && q.WeakestCategory != "Tidak Ada")
+            .GroupBy(q => q.WeakestCategory)
+            .OrderByDescending(g => g.Count())
+            .Select(g => GamesenseCatalog.FormatCategoryFromCode(g.Key))
+            .FirstOrDefault() ?? "—";
+
+        float tileGap = 12f;
+        float tileW = (tw - tileGap * 3f) / 4f;
+        float tileY = box.Y + 14f;
+        DrawMiniStatTile(new Rectangle(tx, tileY, tileW, 54f), $"SESI ({recent.Count}G)", $"{_quizSessions.Count}", GamesenseScreen.Accent);
+        DrawMiniStatTile(new Rectangle(tx + (tileW + tileGap), tileY, tileW, 54f), "AVG AKURASI", $"{avgAcc:0.0}%", avgAcc >= 75.0 ? UiTheme.Green : UiTheme.Yellow);
+        DrawMiniStatTile(new Rectangle(tx + (tileW + tileGap) * 2f, tileY, tileW, 54f), "AVG KEPUTUSAN", $"{avgSec:0.1}s", UiTheme.Teal);
+        DrawMiniStatTile(new Rectangle(tx + (tileW + tileGap) * 3f, tileY, tileW, 54f), "PERLU FOKUS", UiKit.TruncateToWidth(topWeak, 14f, tileW - 24f, FontWeight.Bold), UiTheme.Yellow);
+
+        float cTime = tx + tw * 0.00f;
+        float cFocus = tx + tw * 0.19f;
+        float cScore = tx + tw * 0.40f;
+        float cAcc = tx + tw * 0.50f;
+        float cDec = tx + tw * 0.61f;
+        float cWeak = tx + tw * 0.72f;
+
+        var hdr = new Rectangle(tx, box.Y + 80f, tw, 24f);
+        UiKit.DrawTextMiddleLeft("WAKTU", cTime, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawTextMiddleLeft("FOKUS", cFocus, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawTextMiddleLeft("SKOR", cScore, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawTextMiddleLeft("AKURASI", cAcc, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawTextMiddleLeft("AVG WAKTU", cDec, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawTextMiddleLeft("KATEGORI TERLEMAH", cWeak, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawDividerH(box.X + 18f, box.Y + 108f, box.Width - 36f);
+
+        float y = box.Y + 116f;
+        float availH = box.Height - 130f;
+        int maxRows = Math.Max(1, (int)(availH / 38f));
+        _scrollOffset = Math.Clamp(_scrollOffset, 0, Math.Max(0, _quizSessions.Count - maxRows));
+
+        for (int i = _scrollOffset; i < Math.Min(_quizSessions.Count, _scrollOffset + maxRows); i++)
+        {
+            var q = _quizSessions[i];
+            var rowRect = new Rectangle(box.X + 12f, y, box.Width - 32f, 34f);
+            bool hov = UiKit.IsHovered(rowRect);
+            if (hov || (i - _scrollOffset) % 2 == 1)
+                UiKit.DrawRoundedRectPx(rowRect, 6f, hov ? UiTheme.CardAlt : UiTheme.InputBg);
+
+            Color accCol = q.AccuracyPct >= 75.0 ? UiTheme.Green : (q.AccuracyPct >= 50.0 ? UiTheme.Yellow : UiTheme.Red);
+            string weakTxt = q.WeakestCategory == "Tidak Ada" ? "Tidak Ada" : GamesenseCatalog.FormatCategoryFromCode(q.WeakestCategory);
+
+            UiKit.DrawTextMiddleLeft(q.TimestampLocal, cTime, rowRect, 11.5f, UiTheme.Muted, FontWeight.Mono);
+            UiKit.DrawTextMiddleLeft(UiKit.TruncateToWidth(GamesenseCatalog.FormatCategoryFromCode(q.CategoryFilter), 12f, cScore - cFocus - 8f), cFocus, rowRect, 12f, UiTheme.Text);
+            UiKit.DrawTextMiddleLeft($"{q.CorrectCount}/{q.TotalQuestions}", cScore, rowRect, 12f, UiTheme.Text, FontWeight.Mono);
+            UiKit.DrawTextMiddleLeft($"{q.AccuracyPct:0.0}%", cAcc, rowRect, 12f, accCol, FontWeight.Mono);
+            UiKit.DrawTextMiddleLeft($"{q.AvgDecisionMs / 1000.0:0.1}s", cDec, rowRect, 12f, UiTheme.Muted, FontWeight.Mono);
+            UiKit.DrawTextMiddleLeft(UiKit.TruncateToWidth(weakTxt, 12f, box.X + box.Width - 36f - cWeak), cWeak, rowRect, 12f, q.WeakestCategory == "Tidak Ada" ? UiTheme.Green : UiTheme.Yellow);
+            y += 38f;
+        }
+
+        DrawMiniScrollbar(box.X + box.Width - 13f, box.Y + 116f, availH - 4f, _scrollOffset, maxRows, _quizSessions.Count);
+        return DashboardAction.None;
+    }
+
+    private DashboardAction DrawReplayHistoryView(Rectangle box, float tx, float tw)
+    {
+        if (_replayReviews.Count == 0)
+        {
+            var centerTxt = new Rectangle(box.X, box.Y, box.Width, box.Height - 44f);
+            UiKit.DrawTextCentered("Belum ada catatan evaluasi Replay Valorant (Fase 3).", centerTxt, 14f, UiTheme.Dim, FontWeight.Regular);
+            var btn = new Rectangle(box.X + (box.Width - 220f) * 0.5f, box.Y + box.Height * 0.5f + 8f, 220f, 38f);
+            if (UiKit.DrawPrimaryButton(btn, "Buka Checklist Replay", 13.5f))
+                return DashboardAction.OpenGamesense;
+            return DashboardAction.None;
+        }
+
+        float cTime = tx + tw * 0.00f;
+        float cMap = tx + tw * 0.17f;
+        float cScore = tx + tw * 0.32f;
+        float cCause = tx + tw * 0.42f;
+        float cNote = tx + tw * 0.59f;
+
+        var hdr = new Rectangle(tx, box.Y + 14f, tw, 24f);
+        UiKit.DrawTextMiddleLeft("WAKTU", cTime, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawTextMiddleLeft("MAP / RONDE", cMap, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawTextMiddleLeft("CHECKLIST", cScore, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawTextMiddleLeft("PENYEBAB", cCause, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawTextMiddleLeft("CATATAN PERBAIKAN", cNote, hdr, 11f, UiTheme.Dim, FontWeight.SemiBold, 0.5f);
+        UiKit.DrawDividerH(box.X + 18f, box.Y + 44f, box.Width - 36f);
+
+        float y = box.Y + 52f;
+        float availH = box.Height - 66f;
+        int maxRows = Math.Max(1, (int)(availH / 38f));
+        _scrollOffset = Math.Clamp(_scrollOffset, 0, Math.Max(0, _replayReviews.Count - maxRows));
+
+        for (int i = _scrollOffset; i < Math.Min(_replayReviews.Count, _scrollOffset + maxRows); i++)
+        {
+            var r = _replayReviews[i];
+            var rowRect = new Rectangle(box.X + 12f, y, box.Width - 32f, 34f);
+            bool hov = UiKit.IsHovered(rowRect);
+            if (hov || (i - _scrollOffset) % 2 == 1)
+                UiKit.DrawRoundedRectPx(rowRect, 6f, hov ? UiTheme.CardAlt : UiTheme.InputBg);
+
+            Color sCol = r.ChecksPassed >= 5 ? UiTheme.Green : (r.ChecksPassed >= 3 ? UiTheme.Yellow : UiTheme.Red);
+            Color sSoft = r.ChecksPassed >= 5 ? UiTheme.GreenSoft : (r.ChecksPassed >= 3 ? UiTheme.YellowSoft : UiTheme.RedSoft);
+
+            UiKit.DrawTextMiddleLeft(r.TimestampLocal, cTime, rowRect, 11.5f, UiTheme.Muted, FontWeight.Mono);
+            UiKit.DrawTextMiddleLeft($"{r.MapName} {r.RoundLabel}", cMap, rowRect, 12f, UiTheme.Text, FontWeight.SemiBold);
+            UiKit.DrawBadge(cScore, rowRect.Y + 6f, $"{r.ChecksPassed}/{r.ChecksTotal}", sCol, sSoft, 10.5f, FontWeight.Mono, 22f);
+            UiKit.DrawTextMiddleLeft(UiKit.TruncateToWidth(r.DeathCause, 12f, cNote - cCause - 10f), cCause, rowRect, 12f, UiTheme.Red);
+            UiKit.DrawTextMiddleLeft(UiKit.TruncateToWidth(string.IsNullOrEmpty(r.LessonNote) ? "—" : r.LessonNote, 12f, box.X + box.Width - 36f - cNote), cNote, rowRect, 12f, UiTheme.Muted);
+            y += 38f;
+        }
+
+        DrawMiniScrollbar(box.X + box.Width - 13f, box.Y + 52f, availH - 4f, _scrollOffset, maxRows, _replayReviews.Count);
+        return DashboardAction.None;
     }
 
     private static string FormatDrillShort(string code) => code switch

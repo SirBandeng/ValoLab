@@ -10,6 +10,7 @@ using ValoLab.Data;
 using ValoLab.Readiness;
 using ValoLab.Ui;
 using ValoLab.Movement;
+using ValoLab.Gamesense;
 
 namespace ValoLab.Arena;
 
@@ -20,7 +21,8 @@ public enum ArenaMode
     RulerTest,
     Calibration,
     Readiness,
-    Movement
+    Movement,
+    Gamesense
 }
 
 public sealed class TrainingArena
@@ -38,6 +40,7 @@ public sealed class TrainingArena
     private readonly DashboardScreen _dashboard;
     private readonly Random _rng = new();
     private readonly MovementTrainerEngine _movement;
+    private readonly GamesenseScreen _gamesense;
 
     private readonly float[] _distances = { 10f, 15f, 25f, 35f };
     private readonly double[] _rulerPresetsCm = { 10.0, 15.55, 20.0, 31.10 };
@@ -91,6 +94,7 @@ public sealed class TrainingArena
         _calibration = new CalibrationEngine(config, rec => _db.InsertCalibrationSession(rec));
         _readiness = new ReadinessEngine(config, db);
         _movement = new MovementTrainerEngine(config, db);
+        _gamesense = new GamesenseScreen(db);
         _dashboard = new DashboardScreen(config, db);
         SpawnTarget(initial: true);
     }
@@ -155,6 +159,10 @@ public sealed class TrainingArena
             case ArenaMode.Movement:
                 _movement.Enter();
                 ApplyCursorLock(_movement.NeedsCursorLock);
+                break;
+            case ArenaMode.Gamesense:
+                ApplyCursorLock(false);
+                _gamesense.Enter(GamesenseTab.Quiz);
                 break;
         }
     }
@@ -227,6 +235,21 @@ public sealed class TrainingArena
             return;
         }
 
+        if (_mode == ArenaMode.Gamesense)
+        {
+            UiKit.BeginUiFrame();
+            Raylib.BeginDrawing();
+            _gamesense.UpdateAndRender(dt, Raylib.GetScreenWidth(), Raylib.GetScreenHeight());
+            Raylib.EndDrawing();
+            UiKit.ApplyUiCursor();
+            if (_gamesense.RequestExitToDashboard)
+            {
+                _gamesense.RequestExitToDashboard = false;
+                SwitchMode(ArenaMode.Dashboard);
+            }
+            return;
+        }
+
         UiKit.BeginUiFrame();
         UpdateNonDashboard(dt);
         RenderNonDashboard();
@@ -246,6 +269,7 @@ public sealed class TrainingArena
             case DashboardAction.ToggleFps: ToggleFps(); break;
             case DashboardAction.ToggleInput: ToggleInputSource(); break;
             case DashboardAction.OpenMovement: SwitchMode(ArenaMode.Movement); break;
+            case DashboardAction.OpenGamesense: SwitchMode(ArenaMode.Gamesense); break;
         }
     }
 
